@@ -46,10 +46,12 @@ export function initFirebase(firebaseApp, firestoreDb, firebaseAuth) {
   });
 }
 
-// Dopo un ricaricamento, riprende la password salvata in sessionStorage
-// (solo se è ancora quella giusta). Non scarica dati dal cloud.
+// Password di cifratura salvata sul dispositivo:
+//   sessionStorage '_bm_enc'         → dura finché l'app resta aperta (ricarica compresa)
+//   localStorage   '_bm_enc_ricorda' → resta anche dopo aver chiuso l'app ("Ricorda su questo dispositivo")
+// Al login si riprende quella che c'è, solo se è ancora quella giusta. Non scarica dati dal cloud.
 async function ripristinaSblocco() {
-  const salvata = sessionStorage.getItem('_bm_enc');
+  const salvata = sessionStorage.getItem('_bm_enc') || localStorage.getItem('_bm_enc_ricorda');
   if (!salvata || !_user) return;
   try {
     const meta = await _db.collection('users').doc(_user.uid)
@@ -58,6 +60,7 @@ async function ripristinaSblocco() {
     const { salt, verifyToken } = meta.data();
     if (!(await verifyPassword(salvata, salt, verifyToken))) {
       sessionStorage.removeItem('_bm_enc');
+      localStorage.removeItem('_bm_enc_ricorda');
       return;
     }
     _encPwd = salvata;
@@ -81,10 +84,22 @@ export async function loginWithGoogle() {
 export async function logout() {
   _encPwd = null;
   sessionStorage.removeItem('_bm_enc');
+  localStorage.removeItem('_bm_enc_ricorda');
   syncState.isEncReady = false;
   await _auth.signOut();
   toast('Disconnesso');
   updateSyncUI();
+}
+
+// "Ricorda su questo dispositivo": la password resta in localStorage e l'app non la chiede più,
+// nemmeno dopo aver chiuso l'app. I dati nel cloud restano cifrati. "Disconnetti" la cancella.
+export function ricordaAttivo() {
+  return !!localStorage.getItem('_bm_enc_ricorda');
+}
+
+export function impostaRicorda(attiva) {
+  if (attiva && _encPwd) localStorage.setItem('_bm_enc_ricorda', _encPwd);
+  else localStorage.removeItem('_bm_enc_ricorda');
 }
 
 // ── GESTIONE PASSWORD DI CIFRATURA ──────────────────────────────────────────
@@ -100,7 +115,7 @@ export async function hasEncryptionSetup() {
 }
 
 // Prima configurazione: imposta password e carica i dati locali cifrati
-export async function setupEncryption(password) {
+export async function setupEncryption(password, ricorda = false) {
   if (!_user) throw new Error('Non autenticato');
   const salt        = generateSalt();
   const verifyToken = await hashPassword(password, salt);
@@ -112,6 +127,7 @@ export async function setupEncryption(password) {
   _encPwd = password;
   syncState.isEncReady = true;
   sessionStorage.setItem('_bm_enc', password);
+  impostaRicorda(ricorda);
 
   // Prima sync: carica i dati locali su Firestore
   await uploadData();
@@ -120,7 +136,7 @@ export async function setupEncryption(password) {
 }
 
 // Login con password esistente
-export async function unlockWithPassword(password) {
+export async function unlockWithPassword(password, ricorda = false) {
   if (!_user) throw new Error('Non autenticato');
   const meta = await _db.collection('users').doc(_user.uid)
     .collection('meta').doc('encryption').get();
@@ -133,8 +149,9 @@ export async function unlockWithPassword(password) {
 
   _encPwd = password;
   syncState.isEncReady = true;
-  // Salva in sessionStorage per sopravvivere al reload (si cancella alla chiusura del browser)
+  // Salva in sessionStorage per sopravvivere al reload (si cancella alla chiusura dell'app)
   sessionStorage.setItem('_bm_enc', password);
+  impostaRicorda(ricorda);
 
   // Scarica e applica dati da Firestore
   await downloadData();

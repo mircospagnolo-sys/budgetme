@@ -147,6 +147,13 @@
         <input type="password" id="enc-pwd-confirm" placeholder="Ripeti la password"
                style="font-size:1rem" autocomplete="new-password">
       </div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;font-size:0.85rem;cursor:pointer">
+        <input type="checkbox" id="enc-ricorda-new" 
+               style="width:20px;height:20px;padding:0;margin-top:2px;flex-shrink:0;accent-color:var(--blue)">
+        <span><strong>Ricorda su questo dispositivo</strong><br>
+          <span style="font-size:0.75rem;color:var(--text-muted)">Non ti chiede più la password, nemmeno dopo aver
+          chiuso l'app. Usalo solo su un dispositivo tuo. I dati nel cloud restano cifrati.</span></span>
+      </label>
       <p id="setup-error" style="color:var(--red);font-size:0.82rem;display:none"></p>
       <div class="form-actions mt-8">
         <button class="btn btn-ghost" onclick="doLogout()">Esci</button>
@@ -164,6 +171,13 @@
                style="font-size:1rem" autocomplete="current-password"
                onkeydown="if(event.key==='Enter')doUnlock()">
       </div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;font-size:0.85rem;cursor:pointer">
+        <input type="checkbox" id="enc-ricorda-unlock" 
+               style="width:20px;height:20px;padding:0;margin-top:2px;flex-shrink:0;accent-color:var(--blue)">
+        <span><strong>Ricorda su questo dispositivo</strong><br>
+          <span style="font-size:0.75rem;color:var(--text-muted)">Non ti chiede più la password, nemmeno dopo aver
+          chiuso l'app. Usalo solo su un dispositivo tuo. I dati nel cloud restano cifrati.</span></span>
+      </label>
       <p id="unlock-error" style="color:var(--red);font-size:0.82rem;display:none"></p>
       <div class="form-actions mt-8">
         <button class="btn btn-ghost" onclick="doLogout()">Cambia account</button>
@@ -192,6 +206,13 @@
         <div class="label">Ultima sincronizzazione</div>
         <div id="last-sync-time" style="font-size:0.9rem;font-weight:600"></div>
       </div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;font-size:0.85rem;cursor:pointer">
+        <input type="checkbox" id="enc-ricorda-synced" onchange="doRicorda(this.checked)"
+               style="width:20px;height:20px;padding:0;margin-top:2px;flex-shrink:0;accent-color:var(--blue)">
+        <span><strong>Ricorda su questo dispositivo</strong><br>
+          <span style="font-size:0.75rem;color:var(--text-muted)">Non ti chiede più la password, nemmeno dopo aver
+          chiuso l'app. Usalo solo su un dispositivo tuo. I dati nel cloud restano cifrati.</span></span>
+      </label>
       <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
         <button class="btn btn-primary btn-sm" onclick="doManualSync()">↻ Sincronizza ora</button>
         <button class="btn btn-ghost btn-sm" onclick="doLogout()">Disconnetti</button>
@@ -224,10 +245,6 @@
     <button class="btn btn-ghost btn-full" id="btn-import">
       <i data-lucide="upload"></i> Ripristina da backup
     </button>
-    <div class="mt-8"></div>
-    <button class="btn btn-ghost btn-full" id="btn-nuovo-periodo">
-      Inizia un nuovo periodo
-    </button>
     <p class="section-title mt-24">Info app</p>
     <div class="card" style="font-size:0.82rem;color:var(--text-sub)">
       <p><strong>BudgetMe</strong> v1.0</p>
@@ -253,11 +270,10 @@ const _fbDb   = firebase.firestore();
 
 <script type="module">
 import { initRouter }    from './js/router.js';
-// import { downloadBackup, triggerImport, checkBackupReminder } from './js/backup.js';
-import { downloadBackup, triggerImport, checkBackupReminder, iniziaNuovoPeriodo } from './js/backup.js';
+import { downloadBackup, triggerImport, checkBackupReminder } from './js/backup.js';
 import { initFirebase, loginWithGoogle, logout, setupEncryption,
          unlockWithPassword, uploadData, downloadData,
-         syncState, updateSyncUI } from './js/sync.js';
+         syncState, updateSyncUI, ricordaAttivo, impostaRicorda } from './js/sync.js';
 
 // Inizializza icone
 lucide.createIcons();
@@ -272,10 +288,6 @@ lucide.createIcons();
 // Backup
 document.getElementById('btn-export').addEventListener('click', downloadBackup);
 document.getElementById('btn-import').addEventListener('click', triggerImport);
-document.getElementById('btn-nuovo-periodo').addEventListener('click', () => {
-  closeSettings();
-  iniziaNuovoPeriodo();
-});
 if (checkBackupReminder()) {
   document.getElementById('backup-reminder').classList.remove('hidden');
 }
@@ -314,8 +326,7 @@ window.doSetupEncryption = async () => {
   err.style.display = 'none';
   try {
     const { setupEncryption: se } = await import('./js/sync.js');
-    await se(pwd);
-    sessionStorage.setItem('syncUnlocked', '1');
+    await se(pwd, document.getElementById('enc-ricorda-new').checked);
     showSyncStep('synced', firebase.auth().currentUser);
     closeSyncModal();
   } catch(e) {
@@ -327,8 +338,7 @@ window.doUnlock = async () => {
   const err = document.getElementById('unlock-error');
   try {
     const { unlockWithPassword: ul } = await import('./js/sync.js');
-    await ul(pwd);
-    sessionStorage.setItem('syncUnlocked', '1');
+    await ul(pwd, document.getElementById('enc-ricorda-unlock').checked);
     showSyncStep('synced', firebase.auth().currentUser);
     closeSyncModal();
   } catch(e) {
@@ -339,6 +349,8 @@ window.doUnlock = async () => {
 window.forceShowSetup = () => {
   showSyncStep('setup', firebase.auth().currentUser);
 };
+
+window.doRicorda = (attiva) => { impostaRicorda(attiva); };
 
 window.doManualSync = async () => {
   const { uploadData: up } = await import('./js/sync.js');
@@ -368,7 +380,11 @@ function showSyncStep(step, user = null, apri = true) {
       if (el) el.textContent = email;
     });
   }
-  if (step === 'synced') updateLastSyncTime();
+  if (step === 'synced') {
+    updateLastSyncTime();
+    const c = document.getElementById('enc-ricorda-synced');
+    if (c) c.checked = ricordaAttivo();
+  }
   if (apri) openSyncModal();
 }
 
