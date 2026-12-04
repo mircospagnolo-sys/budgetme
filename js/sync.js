@@ -121,7 +121,18 @@ export async function loginWithGoogle() {
     await _auth.signInWithPopup(provider);
   } catch(e) {
     console.error('Login error:', e);
-    toast('Errore di accesso. Riprova.', 'error');
+    // Dice perché l'accesso non è riuscito (il codice resta anche nella console)
+    const motivi = {
+      'auth/unauthorized-domain':      'indirizzo non autorizzato in Firebase',
+      'auth/popup-blocked':            'finestra di accesso bloccata dal browser',
+      'auth/popup-closed-by-user':     'finestra di accesso chiusa prima del termine',
+      'auth/cancelled-popup-request':  'finestra di accesso già aperta',
+      'auth/network-request-failed':   'connessione assente',
+      'auth/web-storage-unsupported':  'il browser blocca la memoria del sito',
+      'auth/operation-not-supported-in-this-environment': 'browser non supportato per questo accesso'
+    };
+    toast('Accesso non riuscito: ' + (motivi[e.code] || e.code || e.message), 'error');
+    alert('Accesso con Google non riuscito.\n\nCodice: ' + (e.code || 'sconosciuto') + '\n' + (motivi[e.code] || e.message || ''));
   }
 }
 
