@@ -1,7 +1,7 @@
 /* BudgetMe — importa.js
    Import dell'estratto conto BPER (PDF "Riepilogo mensile").
    Il file viene letto nel browser: non viene caricato da nessuna parte. */
-import db from '../db.js';
+import db, { confermaMesiChiusi } from '../db.js';
 import { parseBperPagine, pulisciDescrizione, riconosciGiroconto, segnaDuplicati } from '../estrattoBper.js';
 import { formatEur, formatDate, toast } from '../utils.js';
 
@@ -217,6 +217,7 @@ function aggiornaTotali() {
 async function salva() {
   const sel = stato.righe.filter(r => r.includi);
   if (sel.length === 0) return;
+  if (!(await confermaMesiChiusi(sel.map(r => r.data), 'Importare questi movimenti'))) return;
   const bottone = document.getElementById('imp-salva');
   bottone.disabled = true; bottone.textContent = 'Salvataggio…';
 

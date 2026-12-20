@@ -11,9 +11,16 @@ function str2ab(str) {
   return new TextEncoder().encode(str);
 }
 
-// Converti Uint8Array in stringa base64
+// Converti Uint8Array in stringa base64.
+// A blocchi: con String.fromCharCode(...tutti i byte) i dati oltre circa 125 KB fanno
+// andare in errore il browser ("Maximum call stack size exceeded") e la sync smette di caricare.
 function ab2b64(buffer) {
-  return btoa(String.fromCharCode(...new Uint8Array(buffer)));
+  const byte = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < byte.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, byte.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
 }
 
 // Converti base64 in Uint8Array

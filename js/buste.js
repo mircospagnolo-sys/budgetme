@@ -67,13 +67,36 @@ export async function calcolaBusteMese(meseId) {
 
 const somma = (righe, campo) => righe.reduce((s, r) => s + r[campo], 0);
 
+// Piano del mese. Se per questo mese non è stato salvato, si parte dall'ultimo piano salvato
+// in un mese precedente (stipendio, Prima te stesso, obbligazioni, spese personali).
+// → { piano, origine: 'questo' | 'precedente' | 'predefinito', da: {anno, mese} | null }
+export async function pianoDelMese(meseId) {
+  const proprio = await db.piano_mensile.where('mese_id').equals(meseId).first();
+  if (proprio) return { piano: proprio, origine: 'questo', da: null };
+
+  const [mese, mesi, piani] = await Promise.all([
+    db.mesi.get(meseId), db.mesi.toArray(), db.piano_mensile.toArray()
+  ]);
+  if (!mese) return { piano: null, origine: 'predefinito', da: null };
+
+  const chiave = m => m.anno * 100 + m.mese;
+  const perId = Object.fromEntries(mesi.map(m => [m.id, m]));
+  const prec = piani.map(p => ({ p, m: perId[p.mese_id] }))
+    .filter(x => x.m && chiave(x.m) < chiave(mese))
+    .sort((a, b) => chiave(b.m) - chiave(a.m))[0];
+  return prec
+    ? { piano: prec.p, origine: 'precedente', da: { anno: prec.m.anno, mese: prec.m.mese } }
+    : { piano: null, origine: 'predefinito', da: null };
+}
+
 // Riepilogo del Piano buste del mese, con gli stessi calcoli di Mese → Piano:
 // residuo = stipendio − Prima te stesso − obbligazioni; gestione = residuo − spese personali.
 export async function calcolaPianoMese(meseId) {
-  const [piano, buste] = await Promise.all([
-    db.piano_mensile.where('mese_id').equals(meseId).first(),
+  const [pianoInfo, buste] = await Promise.all([
+    pianoDelMese(meseId),
     calcolaBusteMese(meseId)
   ]);
+  const piano = pianoInfo.piano;
 
   // Modifiche manuali alle obbligazioni, salvate per nome voce
   const ovr = {};
@@ -89,7 +112,9 @@ export async function calcolaPianoMese(meseId) {
   const residuo   = stipendio - prima - pianoObbl;
 
   return {
-    salvato:  !!piano,                       // false = valori predefiniti
+    salvato:  pianoInfo.origine === 'questo',
+    origine:  pianoInfo.origine,             // 'questo' | 'precedente' | 'predefinito'
+    da:       pianoInfo.da,
     entrate:  { piano: stipendio,       reale: somma(buste.entrate, 'reale') },
     prima:    { piano: prima,           reale: somma(buste.prima, 'reale') },
     obblig:   { piano: pianoObbl,       reale: somma(buste.obblig, 'reale') },

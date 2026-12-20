@@ -3,6 +3,8 @@
    Database IndexedDB via Dexie.js
    ============================================ */
 
+import { today } from './utils.js';
+
 async function triggerAutoSync() {
   try {
     const { scheduleSync } = await import('./sync.js');
@@ -409,17 +411,19 @@ export async function totaleEntrateMese(mese_id) {
 }
 
 // Saldo di ogni conto alla fine del giorno `data` (YYYY-MM-DD).
-// Senza data conta tutti i movimenti. I trasferimenti scalano il conto di
+// Senza data = oggi: i movimenti con data futura non contano ancora. I trasferimenti scalano il conto di
 // origine e accreditano quello di destinazione. Restituisce i conti attivi
 // e quelli disattivati che a quella data hanno ancora un saldo.
 export async function saldiContiAl(data = null) {
+  const oggi = today();
   const [tutti, movs] = await Promise.all([
     db.conti_correnti.toArray(),
     db.movimenti_conto.toArray()
   ]);
   const saldi = Object.fromEntries(tutti.map(c => [c.id, c.saldo_iniziale || 0]));
   movs.forEach(m => {
-    if (data && !(m.data && m.data <= data)) return;
+    if (data) { if (!(m.data && m.data <= data)) return; }
+    else if (m.data && m.data > oggi) return;     // data futura: non ancora avvenuto
     if (m.tipo === 'entrata') {
       if (m.conto_id in saldi) saldi[m.conto_id] += m.importo;
     } else if (m.tipo === 'uscita') {
@@ -434,6 +438,27 @@ export async function saldiContiAl(data = null) {
   const out = {};
   conti.forEach(c => { out[c.id] = saldi[c.id]; });
   return { conti, saldi: out };
+}
+
+// ── MESI CHIUSI ─────────────────────────────────────────────────────────────
+const NOMI_MESI = ['', 'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
+                   'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+
+// Prima di aggiungere, modificare o eliminare un movimento: se una delle date cade in un mese
+// già chiuso, chiede conferma. `date` = le date coinvolte (YYYY-MM-DD), `cosa` = es. 'Eliminare questo movimento'.
+export async function confermaMesiChiusi(date, cosa) {
+  const chiavi = [...new Set(date.filter(d => /^20\d\d-\d\d-\d\d$/.test(d || '')).map(d => d.slice(0, 7)))];
+  const chiusi = [];
+  for (const k of chiavi) {
+    const anno = parseInt(k.slice(0, 4)), mese = parseInt(k.slice(5, 7));
+    const rec = await db.mesi.where('anno').equals(anno).filter(m => m.mese === mese).first();
+    if (rec?.stato === 'chiuso') chiusi.push(`${NOMI_MESI[mese]} ${anno}`);
+  }
+  if (chiusi.length === 0) return true;
+  return window.confirm(
+    `${chiusi.join(', ')}: ${chiusi.length > 1 ? 'mesi già chiusi' : 'mese già chiuso'}.\n\n` +
+    `${cosa} cambia il saldo calcolato, ma non il confronto con la banca già salvato. ` +
+    `Per aggiornarlo dovrai riaprire e richiudere il mese.\n\nProcedere?`);
 }
 
 export async function saldoContiCorrenti() {

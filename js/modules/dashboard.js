@@ -211,6 +211,11 @@ export async function init() {
                               .reduce((s, d) => s + (d.somma_libera || 0), 0);
     const disponibile = totCC + liberaDep;
 
+    // Movimenti con data futura: non contano nei saldi di oggi
+    const oggiStr = `${oggi.getFullYear()}-${String(oggi.getMonth() + 1).padStart(2, '0')}-${String(oggi.getDate()).padStart(2, '0')}`;
+    const futuri = movs.filter(m => dataValida(m.data) && m.data > oggiStr && m.tipo !== 'trasferimento');
+    const nettoFuturi = futuri.reduce((s, m) => s + (m.tipo === 'entrata' ? m.importo : -m.importo), 0);
+
     // Informazioni di controllo accanto ai blocchi
     const ggmm = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
     const dateMov = movs.filter(m => dataValida(m.data)).map(m => m.data).sort();
@@ -411,6 +416,8 @@ export async function init() {
             </div>
             <div style="font-size:0.7rem;color:var(--text-muted);line-height:1.4;margin-top:2px">
               Conti correnti più la liquidità libera dei depositi. Non comprende vincoli, ETF e oro.</div>
+            ${futuri.length ? `<div style="font-size:0.7rem;color:var(--orange);line-height:1.4;margin-top:4px">
+              Non inclusi: ${futuri.length} ${futuri.length === 1 ? 'movimento' : 'movimenti'} con data futura (${formatEur(nettoFuturi, true)}).</div>` : ''}
           </div>
         </div>
       </div>
@@ -540,7 +547,9 @@ export async function init() {
         <div style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);
                     font-size:0.72rem;color:var(--text-muted);line-height:1.4">
           Le buste contano solo i movimenti categorizzati${daCat.length ? ` (${daCat.length} da categorizzare)` : ''}.
-          ${pm.salvato ? '' : 'Piano del mese non salvato: valori predefiniti (Mese → Piano).'}
+          ${pm.origine === 'precedente'
+            ? `Piano di ${MESI_NOMI[mese.mese]} non ancora salvato: uso quello di ${MESI_NOMI[pm.da.mese]} ${pm.da.anno} (Mese → Piano).`
+            : pm.origine === 'predefinito' ? 'Nessun piano salvato: valori predefiniti (Mese → Piano).' : ''}
         </div>
       </div>
 

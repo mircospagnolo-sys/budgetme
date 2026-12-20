@@ -1,5 +1,5 @@
 /* BudgetMe — conti.js */
-import db, { saldiContiAl } from '../db.js';
+import db, { saldiContiAl, confermaMesiChiusi } from '../db.js';
 import { formatEur, formatDate, toast, openModal, closeModal,
          confirmAction, today } from '../utils.js';
 
@@ -55,6 +55,8 @@ export async function init() {
   window.deleteMovimento = async (id) => {
     const ok = await confirmAction('Eliminare questo movimento?');
     if (!ok) return;
+    const mov = await db.movimenti_conto.get(id);
+    if (mov && !(await confermaMesiChiusi([mov.data], 'Eliminare questo movimento'))) return;
     await db.movimenti_conto.delete(id);
     toast('Movimento eliminato');
     await render();
@@ -297,6 +299,7 @@ async function saveMovimento() {
   if (!importo || importo <= 0) { toast('Inserisci un importo valido', 'error'); return; }
   if (!data)    { toast('Inserisci la data', 'error'); return; }
   if (!contoId) { toast('Seleziona un conto', 'error'); return; }
+  if (!(await confermaMesiChiusi([data], 'Aggiungere questo movimento'))) return;
 
   await db.movimenti_conto.add({
     conto_id: contoId, data, tipo: tipoMovimento,

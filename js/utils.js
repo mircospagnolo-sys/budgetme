@@ -32,14 +32,20 @@ export function currentYearMonth() {
   return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
+// Data di oggi nel fuso locale. toISOString() è in UTC: tra mezzanotte e le 2 darebbe ieri.
 export function today() {
-  return new Date().toISOString().split('T')[0];
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// Giorni da oggi alla data (negativi se è passata), contati sul calendario locale
 export function daysUntil(dateStr) {
   if (!dateStr) return null;
-  const diff = new Date(dateStr) - new Date();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  const [a, m, g] = String(dateStr).split('-').map(Number);
+  if (!a || !m || !g) return null;
+  const adesso = new Date();
+  const oggi = new Date(adesso.getFullYear(), adesso.getMonth(), adesso.getDate());
+  return Math.round((new Date(a, m - 1, g) - oggi) / 86400000);
 }
 
 export function interesseSemplice(capitale, tassoLordo, giorni) {
