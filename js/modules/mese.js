@@ -1,9 +1,11 @@
 /* BudgetMe — mese.js
    Ciclo mensile completo: movimenti, budget, riconciliazione */
 // import db, { getOrCreateMese, getPrevisioneVoce } from '../db.js';
-import db, { getOrCreateMese, getPrevisioneVoce, saldiContiAl } from '../db.js';
+// import db, { getOrCreateMese, getPrevisioneVoce, saldiContiAl } from '../db.js';
 import { formatEur, formatDate, today, toast, MESI_NOMI } from '../utils.js';
+import { BUSTE, calcolaBusteMese as calcolaBusteDi, pianoDelMese } from '../buste.js';
 import { BUSTE, calcolaBusteMese as calcolaBusteDi } from '../buste.js';
+import db, { getOrCreateMese, getPrevisioneVoce, saldiContiAl, confermaMesiChiusi } from '../db.js';
 
 const MODALITA_LABEL = {
   pos:'POS', credito:'Carta credito', ricaricabile:'Carta ricaricabile',
@@ -124,10 +126,15 @@ async function renderPiano() {
   const root = document.getElementById('mese-root');
   root.innerHTML = `<div class="spinner" style="margin:24px auto"></div>`;
 
-  const [piano, buste] = await Promise.all([
-    db.piano_mensile.where('mese_id').equals(currentMese.id).first(),
+  // const [piano, buste] = await Promise.all([
+  //  db.piano_mensile.where('mese_id').equals(currentMese.id).first(),
+  //  calcolaBusteMese()
+  //]);
+    const [pianoInfo, buste] = await Promise.all([
+    pianoDelMese(currentMese.id),
     calcolaBusteMese()
   ]);
+  const piano = pianoInfo.piano;
 
     // Versamenti "Prima te stesso" del mese (movimenti delle voci di quella busta)
   const [catsP, vociP, movsP] = await Promise.all([
@@ -199,6 +206,13 @@ async function renderPiano() {
     ? eur0(realeEntrate - realePrima - realeObbl) : '—';
 
   root.innerHTML = `
+        ${pianoInfo.origine === 'questo' ? '' : `
+    <div style="font-size:0.78rem;color:var(--orange);background:var(--orange-light);
+                border-radius:var(--radius-sm);padding:8px 10px;margin-bottom:10px;line-height:1.4">
+      ${pianoInfo.origine === 'precedente'
+        ? `Piano di ${MESI_NOMI[currentMeseNum]} non ancora salvato: parti da quello di ${MESI_NOMI[pianoInfo.da.mese]} ${pianoInfo.da.anno}. Controlla le cifre e premi "Salva piano".`
+        : 'Nessun piano salvato: valori predefiniti. Imposta le cifre e premi "Salva piano".'}
+    </div>`}
     <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:12px;text-align:center">
       Resta = Piano − Reale · importi in euro
     </div>
@@ -1261,6 +1275,8 @@ function setupGlobals() {
       alert('Scegli due conti diversi'); return;
     }
 
+    if (!(await confermaMesiChiusi([data], 'Aggiungere questo movimento'))) return;
+    
     // 1) se c'è una voce, il movimento entra anche nel Budget del mese giusto
     let voce = null, movVoceId = null;
     if (voceId) {
@@ -1298,6 +1314,7 @@ function setupGlobals() {
   window.eliminaMovimento = async (id) => {
     if (!confirm('Eliminare questo movimento?')) return;
     const mov = await db.movimenti_conto.get(id);
+        if (mov && !(await confermaMesiChiusi([mov.data], 'Eliminare questo movimento'))) return;
     // Se è collegato al Budget, rimuove anche il movimento di voce
     if (mov?.voce_budget_id) await db.movimenti_voce.delete(mov.voce_budget_id);
     await db.movimenti_conto.delete(id);
@@ -1327,6 +1344,12 @@ function setupGlobals() {
     }
 
     const valore = Math.abs(importo);
+
+    // Se cambia importo, data o conto, il saldo calcolato cambia: avvisa se tocca un mese chiuso
+    const cambiaSaldo = valore !== mov.importo || data !== mov.data || contoId !== mov.conto_id
+                        || (isTra && destId !== mov.conto_dest_id);
+    if (cambiaSaldo && !(await confermaMesiChiusi([mov.data, data], 'Modificare questo movimento'))) return;
+
     const [voce, legato] = await Promise.all([
       voceId ? db.voci_budget.get(voceId) : null,
       mov.voce_budget_id ? db.movimenti_voce.get(mov.voce_budget_id) : null
@@ -1666,6 +1689,7 @@ window.salvaPiano = async () => {
       return;
     }
 
+        if (contoId && !(await confermaMesiChiusi([data], 'Registrare questo versamento'))) return;
     const voce    = await db.voci_budget.get(voceId);
     const meseRec = await getOrCreateMese(parseInt(data.slice(0, 4)), parseInt(data.slice(5, 7)));
 
@@ -1693,6 +1717,8 @@ window.salvaPiano = async () => {
 
   window.eliminaVersamento = async (movVoceId) => {
     if (!confirm('Eliminare questo versamento? Verrà rimosso anche dal conto collegato.')) return;
+        const collegati = await db.movimenti_conto.filter(m => m.voce_budget_id === movVoceId).toArray();
+    if (collegati.length && !(await confermaMesiChiusi(collegati.map(m => m.data), 'Eliminare questo versamento'))) return;
     await db.movimenti_conto.filter(m => m.voce_budget_id === movVoceId).delete();
     await db.movimenti_voce.delete(movVoceId);
     toast('Versamento eliminato');
